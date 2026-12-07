@@ -70,7 +70,7 @@ public class MainActivity extends BridgeActivity {
         // Tombol Kembali dinonaktifkan selama mode ujian.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
-                if (ujian.aktif() || ModeUjian.halamanUjian(bridge.getWebView().getUrl())) {
+                if (ujian.aktif()) {
                     Toast.makeText(MainActivity.this, "Tombol kembali tidak aktif selama ujian.", Toast.LENGTH_SHORT).show();
                 } else if (bridge.getWebView().canGoBack()) {
                     bridge.getWebView().goBack();

@@ -14,19 +14,18 @@ import android.provider.Settings;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import android.widget.Toast;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 
 /**
- * Mode ujian: aktif selama WebView membuka halaman ujian CBT siswa (/cbt/, bukan admin/kartu).
- *  1. Jangan Ganggu total (telepon & notifikasi dibungkam) — izin "Akses Jangan Ganggu" WAJIB,
- *     tanpa izin itu siswa tidak bisa masuk CBT.
- *  2. Sematkan layar (startLockTask): Home/Recent/panel notifikasi tidak berfungsi.
- *  3. FLAG_SECURE: screenshot & rekam layar diblokir.
- *  4. Layar tetap menyala, bilah sistem disembunyikan.
- * Saat keluar dari CBT semuanya dikembalikan. Status Jangan Ganggu sebelumnya disimpan agar
- * tetap dipulihkan walau aplikasi sempat ditutup paksa.
+ * Mode ujian CBT.
+ * - Selama membuka halaman CBT siswa (/cbt/): izin "Akses Jangan Ganggu" WAJIB; tanpa izin siswa tidak bisa lanjut.
+ * - Hanya selama soal dikerjakan (CBT memberi penanda <html data-ujian="1">):
+ *   1. Jangan Ganggu total (telepon & notifikasi dibungkam),
+ *   2. sematkan layar (startLockTask) — diminta ulang bila dilepas,
+ *   3. FLAG_SECURE: screenshot & rekam layar diblokir,
+ *   4. layar tetap menyala, tombol Kembali nonaktif.
+ *   Begitu ujian selesai / keluar dari CBT, sematan dilepas dan Jangan Ganggu dikembalikan.
+ * Bilah navigasi sengaja tetap tampil agar pengawas bisa melepas sematan (tahan Kembali + Ringkasan)
+ * bila darurat. Status Jangan Ganggu sebelumnya disimpan agar tetap dipulihkan walau aplikasi ditutup paksa.
  */
 class ModeUjian {
     private static final String PREF = "mode_ujian";
@@ -83,24 +82,33 @@ class ModeUjian {
         return p.equals("/cbt") || p.equals("/cbt/") || p.equals("/cbt/index.html");
     }
 
+    private static final String JS_SESI = "document.documentElement.dataset.ujian||''";
+
     private void periksa() {
         String url = web.getUrl();
         if (url != null && !url.equals(urlTerakhir)) {
             urlTerakhir = url;
             if (pendengarHalaman != null && !halamanUjian(url)) pendengarHalaman.accept(url);
         }
-        boolean diUjian = halamanUjian(url);
-        if (!diUjian) { if (aktif || dialogIzin != null) keluar(); return; }
+        if (!halamanUjian(url)) { if (aktif || dialogIzin != null) keluar(); return; }
 
-        if (!nm.isNotificationPolicyAccessGranted()) { mintaIzinDnd(); return; }
+        if (!nm.isNotificationPolicyAccessGranted()) {
+            if (aktif) keluar();
+            mintaIzinDnd();
+            return;
+        }
         if (dialogIzin != null) { dialogIzin.dismiss(); dialogIzin = null; }
 
-        if (!aktif) masuk();
-        // Jaga terus selama ujian: Jangan Ganggu tetap total, layar tetap tersemat.
-        if (nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_NONE) {
-            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
-        }
-        sematkan();
+        web.evaluateJavascript(JS_SESI, v -> {
+            boolean sesi = "\"1\"".equals(v) && halamanUjian(web.getUrl());
+            if (!sesi) { if (aktif) keluar(); return; }
+            if (!aktif) masuk();
+            // Jaga terus selama ujian: Jangan Ganggu tetap total, layar tetap tersemat.
+            if (nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_NONE) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
+            }
+            sematkan();
+        });
     }
 
     private void masuk() {
@@ -110,10 +118,7 @@ class ModeUjian {
         }
         nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
         act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(act.getWindow(), act.getWindow().getDecorView());
-        c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        c.hide(WindowInsetsCompat.Type.systemBars());
-        Toast.makeText(act, "Mode ujian aktif: telepon & notifikasi dibungkam.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(act, "Mode ujian aktif: layar disematkan, telepon & notifikasi dibungkam.", Toast.LENGTH_SHORT).show();
     }
 
     private void keluar() {
@@ -125,9 +130,8 @@ class ModeUjian {
             if (am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE) act.stopLockTask();
         } catch (Exception ignored) { }
         act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        WindowCompat.getInsetsController(act.getWindow(), act.getWindow().getDecorView()).show(WindowInsetsCompat.Type.systemBars());
         pulihkanDnd();
-        Toast.makeText(act, "Mode ujian selesai.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(act, "Mode ujian selesai: sematan dilepas, notifikasi kembali normal.", Toast.LENGTH_SHORT).show();
     }
 
     private void pulihkanDnd() {
