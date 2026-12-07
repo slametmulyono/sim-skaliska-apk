@@ -1,0 +1,16 @@
+{
+  "appId": "id.sch.smkyapaliskrian.sim",
+  "appName": "SIM SKALISKA",
+  "webDir": "www",
+  "server": {
+    "url": "https://simtest.smkyapalis-krian.sch.id",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "simtest.smkyapalis-krian.sch.id"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "appendUserAgent": "SIMSKALISKA-Android SIMSKALISKA-Ujian"
+}

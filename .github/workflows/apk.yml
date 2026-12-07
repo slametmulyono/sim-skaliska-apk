@@ -1,0 +1,78 @@
+name: Build APK SIM SKALISKA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Siapkan kunci tanda tangan
+        env:
+          SIM_KEYSTORE_BASE64: ${{ secrets.SIM_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SIM_KEYSTORE_BASE64" ]; then
+            echo "::error::Secret SIM_KEYSTORE_BASE64 belum diisi."
+            exit 1
+          fi
+          echo "$SIM_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sim-release.jks"
+          # versionCode = nomor run + 10 (melanjutkan build lama 1.0.1–1.0.3 di repo SIM)
+          echo "KODE=$(( ${{ github.run_number }} + 10 ))" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Siapkan Android SDK (sudah terpasang di runner)
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+
+      - name: Pasang dependensi & sinkron Capacitor
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Build APK rilis
+        working-directory: android
+        env:
+          SIM_KEYSTORE_FILE: ${{ runner.temp }}/sim-release.jks
+          SIM_KEYSTORE_PASSWORD: ${{ secrets.SIM_KEYSTORE_PASSWORD }}
+          SIM_KEY_ALIAS: ${{ secrets.SIM_KEY_ALIAS }}
+          SIM_KEY_PASSWORD: ${{ secrets.SIM_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PversionCode=$KODE
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk ../dist/SIM-SKALISKA-1.0.$KODE.apk
+          rm -f "$SIM_KEYSTORE_FILE"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: SIM-SKALISKA-1.0.${{ env.KODE }}
+          path: dist/*.apk
+          retention-days: 90
+
+      - name: Terbitkan Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.$KODE" dist/SIM-SKALISKA-1.0.$KODE.apk \
+            --title "SIM SKALISKA 1.0.$KODE" \
+            --notes "APK SIM SKALISKA 1.0.$KODE (build otomatis dari ${GITHUB_SHA::7})." \
+            --target "$GITHUB_SHA"
